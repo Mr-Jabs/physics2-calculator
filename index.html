@@ -425,14 +425,14 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--sur
           <div>
             <div class="row-line">
               <h2 class="card-title"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span><label for="fe">Final exam</label></h2>
-              <strong class="big-val num" id="feLabel"></strong>
+              <span class="act-val num"><strong class="big-val" id="feLabel"></strong><span class="slash">/</span><input class="field" aria-label="Total points of the final exam" id="feMax" type="number" min="1" step="1" inputmode="numeric"></span>
             </div>
             <div class="slider fe-slider" id="feWrap">
               <div class="need off" id="needMark" aria-hidden="true"><span id="needMarkTxt"></span></div>
               <input id="fe" type="range" min="0" max="60" step="1">
             </div>
-            <div class="scale"><span>0</span><span>30</span><span>60</span></div>
-            <p class="hint">The marker shows the minimum final exam score you need to reach 70% overall.</p>
+            <div class="scale"><span>0</span><span id="feMid">30</span><span id="feEnd">60</span></div>
+            <p class="hint">Set the exam's total points in the box above. The marker shows the minimum score you need to reach 70% overall.</p>
           </div>
         </div>
       </div>
@@ -497,10 +497,13 @@ input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 4px var(--sur
 <script>
 /* ═════════════════════ Data & grading logic (unchanged) ═════════════════════ */
 const names=['Seatwork 1','Long Quiz 1','Assignment 1','SW - Electric Potential','SW - Capacitance','Assignment - Capacitance','SW - Ohm\'s Law','Assignment - Power, Voltage','Long Quiz 2','Midterm Exam'];
-const defaults={scores:[0,0,0,0,0,0,0,0,0,0],maxes:[10,43,50,10,10,50,10,50,30,40],lab:0,fe:0,method:'points'};
+const defaults={scores:[0,0,0,0,0,0,0,0,0,0],maxes:[10,43,50,10,10,50,10,50,30,40],lab:0,fe:0,feMax:60,method:'points'};
 const fresh=()=>JSON.parse(JSON.stringify(defaults));
 let state=fresh();
 try{const saved=JSON.parse(localStorage.getItem('physics2-share-v2'));if(saved&&saved.scores?.length===10&&saved.maxes?.length===10)state=saved}catch(e){}
+// Older saves have no final exam total: keep them working with the previous 60-point default
+if(!(state.feMax>=1))state.feMax=60;
+state.fe=Math.min(state.fe,state.feMax);
 const $=id=>document.getElementById(id);
 let summary='';
 
@@ -544,7 +547,7 @@ function render(cascade){
     $('m'+i).onchange=e=>e.target.value=state.maxes[i];
   });
   if(!cascade)document.querySelectorAll('#activities .reveal').forEach(el=>revealer.observe(el));
-  $('lab').value=state.lab;$('labRange').value=state.lab;$('fe').value=state.fe;
+  $('lab').value=state.lab;$('labRange').value=state.lab;$('feMax').value=state.feMax;$('fe').max=state.feMax;$('fe').value=state.fe;
   (state.method==='average'?$('mAverage'):$('mPoints')).checked=true;$('seg').dataset.v=state.method;
   prevScores=null;
   update();
@@ -563,33 +566,36 @@ function update(){
   const scores=state.scores.slice(0,9),maxes=state.maxes.slice(0,9);
   const cs=100*(state.method==='points'?scores.reduce((a,b)=>a+b,0)/maxes.reduce((a,b)=>a+b,0):scores.reduce((a,b,i)=>a+b/maxes[i],0)/9);
   const me=100*state.scores[9]/state.maxes[9];
-  const lec=.6*cs+.15*me+25*state.fe/60;
+  const feMax=state.feMax;
+  const lec=.6*cs+.15*me+25*state.fe/feMax;
   const overall=.7*lec+.3*state.lab;
-  const need=Math.max(0,Math.ceil(((70-.3*state.lab)/.7-.6*cs-.15*me)*60/25-1e-9));
+  const need=Math.max(0,Math.ceil(((70-.3*state.lab)/.7-.6*cs-.15*me)*feMax/25-1e-9));
   const pct=x=>x.toFixed(2)+'%';
-  const neededText=need>60?'Not achievable':need+'/60';
+  const reachable=need<=feMax;
+  const neededText=reachable?need+'/'+feMax:'Not achievable';
   const pass=overall>=70;
 
   // Stat cards
   tween($('labResult'),state.lab,pct);
   tween($('cs'),cs,pct);
   tween($('lec'),lec,pct);
-  if(need>60)setText($('needed'),'Not achievable');else tween($('needed'),need,x=>Math.round(x)+'/60');
-  $('feLabel').innerHTML=state.fe+'<small>/60</small>';
+  if(!reachable)setText($('needed'),'Not achievable');else tween($('needed'),need,x=>Math.round(x)+'/'+feMax);
+  $('feLabel').textContent=state.fe;
+  $('feMid').textContent=+(feMax/2).toFixed(1);$('feEnd').textContent=feMax;
   $('csBar').style.width=Math.min(100,cs)+'%';
   $('lecBar').style.width=Math.min(100,lec)+'%';
   $('labBar').style.width=Math.min(100,state.lab)+'%';
-  $('needBar').style.width=Math.min(100,need/60*100)+'%';
-  $('needCard').classList.toggle('warn',need>60);
-  $('needCard').classList.toggle('ok',need<=60&&state.fe>=need);
+  $('needBar').style.width=Math.min(100,need/feMax*100)+'%';
+  $('needCard').classList.toggle('warn',!reachable);
+  $('needCard').classList.toggle('ok',reachable&&state.fe>=need);
 
   // Sliders
   $('labWrap').style.setProperty('--p',state.lab/100);
-  $('feWrap').style.setProperty('--p',state.fe/60);
+  $('feWrap').style.setProperty('--p',state.fe/feMax);
   const mark=$('needMark');
-  mark.classList.toggle('off',need>60);
-  mark.classList.toggle('met',need<=60&&state.fe>=need);
-  if(need<=60){mark.style.setProperty('--n',need/60);$('needMarkTxt').textContent=(state.fe>=need?'✓ ':'need ')+need}
+  mark.classList.toggle('off',!reachable);
+  mark.classList.toggle('met',reachable&&state.fe>=need);
+  if(reachable){mark.style.setProperty('--n',need/feMax);$('needMarkTxt').textContent=(state.fe>=need?'✓ ':'need ')+need}
 
   // Hero ring
   tween($('overall'),overall,pct,900);
@@ -602,7 +608,7 @@ function update(){
   $('dockTxt').textContent=pass?'Passing':'Below passing';
 
   // Composition
-  const parts=[.42*cs,.105*me,.7*25*state.fe/60,.3*state.lab];
+  const parts=[.42*cs,.105*me,.7*25*state.fe/feMax,.3*state.lab];
   parts.forEach((v,k)=>{$('seg'+k).style.width=v+'%';tween($('l'+k),v,x=>x.toFixed(1))});
   tween($('compTotal'),overall,x=>x.toFixed(2)+' / 100');
 
@@ -613,7 +619,7 @@ function update(){
   }
   lastPass=pass;
 
-  summary=names.map((n,i)=>n+': '+state.scores[i]+'/'+state.maxes[i]).join('\n')+'\nFinal exam: '+state.fe+'/60\nCS: '+pct(cs)+'\nLecture: '+pct(lec)+'\nLab: '+pct(state.lab)+'\nOverall: '+pct(overall)+'\nMinimum FE: '+neededText;
+  summary=names.map((n,i)=>n+': '+state.scores[i]+'/'+state.maxes[i]).join('\n')+'\nFinal exam: '+state.fe+'/'+feMax+'\nCS: '+pct(cs)+'\nLecture: '+pct(lec)+'\nLab: '+pct(state.lab)+'\nOverall: '+pct(overall)+'\nMinimum FE: '+neededText;
   try{localStorage.setItem('physics2-share-v2',JSON.stringify(state))}catch(e){}
 }
 
@@ -622,6 +628,8 @@ $('lab').oninput=e=>{state.lab=Math.max(0,Math.min(100,Number(e.target.value)||0
 $('lab').onchange=e=>e.target.value=state.lab;
 $('labRange').oninput=e=>{state.lab=+e.target.value;$('lab').value=state.lab;update()};
 $('fe').oninput=e=>{state.fe=+e.target.value;bump($('feLabel'),1.12);update()};
+$('feMax').oninput=e=>{if(!e.target.value)return;state.feMax=Math.max(1,Math.floor(+e.target.value)||1);state.fe=Math.min(state.fe,state.feMax);$('fe').max=state.feMax;$('fe').value=state.fe;update()};
+$('feMax').onchange=e=>e.target.value=state.feMax;
 document.querySelectorAll('input[name=method]').forEach(r=>r.onchange=e=>{state.method=e.target.value;$('seg').dataset.v=state.method;update()});
 
 let undoSnap=null;
